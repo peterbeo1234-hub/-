@@ -1,0 +1,1231 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VirtualUser = game:GetService("VirtualUser")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local old = PlayerGui:FindFirstChild("SuperBlox")
+if old then old:Destroy() end
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "SuperBlox"
+GUI.ResetOnSpawn = false
+GUI.Parent = PlayerGui
+
+GUI:SetAttribute("ESPEnabled", false)
+GUI:SetAttribute("AutoFarmLevel", false)
+GUI:SetAttribute("AutoFarmMob", false)
+GUI:SetAttribute("AutoFarmBoss", false)
+GUI:SetAttribute("AutoFarmChest", false)
+GUI:SetAttribute("AutoBuyChip", false)
+GUI:SetAttribute("AutoRaid", false)
+GUI:SetAttribute("AutoSeaBeast", false)
+GUI:SetAttribute("TweenMirage", false)
+GUI:SetAttribute("AutoFindGear", false)
+GUI:SetAttribute("AutoStat", false)
+GUI:SetAttribute("SelectedStat", "Melee")
+GUI:SetAttribute("SelectedChip", "Flame")
+GUI:SetAttribute("SelectedWeapon", "")
+GUI:SetAttribute("SelectedMob", "None")
+GUI:SetAttribute("SelectedBoss", "None")
+
+local activeTween = nil
+local lastTweenGoal = nil
+
+local function new(class, props, parent)
+	local obj = Instance.new(class)
+	for k, v in pairs(props) do
+		obj[k] = v
+	end
+	obj.Parent = parent
+	return obj
+end
+
+local function corner(obj, radius)
+	new("UICorner", {CornerRadius = UDim.new(0, radius)}, obj)
+end
+
+local function stroke(obj, color)
+	new("UIStroke", {
+		Color = color or Color3.fromRGB(75, 85, 110),
+		Thickness = 1
+	}, obj)
+end
+
+local accent = Color3.fromRGB(120, 90, 255)
+local dark = Color3.fromRGB(18, 19, 29)
+local panel = Color3.fromRGB(27, 29, 43)
+local white = Color3.fromRGB(240, 240, 250)
+
+local function getCurrentSea()
+	if game.PlaceId == 2753915549 then
+		return 1
+	elseif game.PlaceId == 4442272183 then
+		return 2
+	elseif game.PlaceId == 7449423635 then
+		return 3
+	end
+	local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
+	if worldOrigin then
+		if worldOrigin:FindFirstChild("SeaBeastSpawns") or workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("MysticIsland") then
+			return 3
+		end
+	end
+	return 2
+end
+
+local function isPosInCurrentSea(pos)
+	if not pos then return false end
+	local sea = getCurrentSea()
+	if sea == 1 then
+		return pos.X > -8000 and pos.X < 8000 and pos.Z > -8000 and pos.Z < 8000
+	elseif sea == 2 then
+		return pos.X > -9000 and pos.X < 6000 and pos.Z > -8000 and pos.Z < 7000
+	elseif sea == 3 then
+		return pos.X < -7000 or pos.Z < -7000 or pos.Y > 2500
+	end
+	return true
+end
+
+local function getRoot()
+	local char = Player.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function anyAutoActive()
+	return GUI:GetAttribute("AutoFarmLevel")
+		or GUI:GetAttribute("AutoFarmMob")
+		or GUI:GetAttribute("AutoFarmBoss")
+		or GUI:GetAttribute("AutoFarmChest")
+		or GUI:GetAttribute("AutoRaid")
+		or GUI:GetAttribute("AutoSeaBeast")
+		or GUI:GetAttribute("TweenMirage")
+		or GUI:GetAttribute("AutoFindGear")
+end
+
+local function anyCombatActive()
+	return GUI:GetAttribute("AutoFarmLevel")
+		or GUI:GetAttribute("AutoFarmMob")
+		or GUI:GetAttribute("AutoFarmBoss")
+		or GUI:GetAttribute("AutoRaid")
+		or GUI:GetAttribute("AutoSeaBeast")
+end
+
+local function stopTween()
+	if activeTween then
+		pcall(function() activeTween:Cancel() end)
+		activeTween = nil
+		lastTweenGoal = nil
+	end
+end
+
+local function smoothMove(targetCF, speed)
+	speed = speed or 320
+	local root = getRoot()
+	if not root or not targetCF then return end
+
+	local dist = (targetCF.Position - root.Position).Magnitude
+	if dist <= 12 then
+		stopTween()
+		root.CFrame = targetCF
+		return
+	end
+
+	if lastTweenGoal and (lastTweenGoal - targetCF.Position).Magnitude < 6 and activeTween then
+		return
+	end
+
+	stopTween()
+	lastTweenGoal = targetCF.Position
+	local duration = math.max(dist / speed, 0.05)
+	activeTween = TweenService:Create(
+		root,
+		TweenInfo.new(duration, Enum.EasingStyle.Linear),
+		{CFrame = targetCF}
+	)
+	activeTween:Play()
+end
+
+RunService.Stepped:Connect(function()
+	local char = Player.Character
+	local root = getRoot()
+	if not char or not root then return end
+
+	if anyAutoActive() then
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+
+		local bv = root:FindFirstChild("SuperBloxAntiFall")
+		if not bv then
+			bv = Instance.new("BodyVelocity")
+			bv.Name = "SuperBloxAntiFall"
+			bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+			bv.Velocity = Vector3.zero
+			bv.Parent = root
+		end
+	else
+		stopTween()
+		local bv = root:FindFirstChild("SuperBloxAntiFall")
+		if bv then bv:Destroy() end
+	end
+end)
+
+local function equipWeapon(weaponName)
+	local char = Player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local backpack = Player:FindFirstChild("Backpack")
+	if not char or not hum or not backpack then return end
+
+	if char:FindFirstChildOfClass("Tool") then return end
+
+	if weaponName and weaponName ~= "" then
+		local tool = backpack:FindFirstChild(weaponName)
+		if tool then
+			hum:EquipTool(tool)
+			return
+		end
+	end
+
+	local firstTool = backpack:FindFirstChildOfClass("Tool")
+	if firstTool then
+		hum:EquipTool(firstTool)
+	end
+end
+
+local function useSkill(keyCode)
+	pcall(function()
+		VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
+		task.wait(0.08)
+		VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
+	end)
+end
+
+local function isValidHostile(model)
+	if not model or not model:IsA("Model") then return false end
+	if Players:GetPlayerFromCharacter(model) then return false end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local mRoot = model:FindFirstChild("HumanoidRootPart")
+	if not hum or not mRoot or hum.Health <= 0 then return false end
+	if model:FindFirstChildOfClass("Dialog") or mRoot:FindFirstChildOfClass("Dialog") then
+		return false
+	end
+	local lower = string.lower(model.Name)
+	if string.find(lower, "npc")
+		or string.find(lower, "dealer")
+		or string.find(lower, "quest")
+		or string.find(lower, "scientist")
+		or string.find(lower, "plokster")
+		or string.find(lower, "citizen")
+		or string.find(lower, "villager")
+		or string.find(lower, "bartender") then
+		return false
+	end
+	return true
+end
+
+local function isBossModel(model)
+	if not isValidHostile(model) then return false end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if hum and hum.MaxHealth >= 8000 then
+		return true
+	end
+	if string.find(model.Name, "%[Boss%]") or string.find(model.Name, "%[Raid Boss%]") then
+		return true
+	end
+	return false
+end
+
+local function bringMobs(mobName, anchorCF)
+	local enemies = workspace:FindFirstChild("Enemies")
+	if not enemies or not anchorCF then return end
+
+	for _, mob in ipairs(enemies:GetChildren()) do
+		if isValidHostile(mob) and (not mobName or mob.Name == mobName) then
+			local mRoot = mob:FindFirstChild("HumanoidRootPart")
+			local mHum = mob:FindFirstChildOfClass("Humanoid")
+			if mRoot and mHum and (mRoot.Position - anchorCF.Position).Magnitude <= 350 then
+				mRoot.CFrame = anchorCF
+				mRoot.CanCollide = false
+				mRoot.Size = Vector3.new(120, 120, 120)
+				mHum.WalkSpeed = 0
+				mHum.JumpPower = 0
+				if mHum:FindFirstChild("Animator") then
+					mHum.Animator:Destroy()
+				end
+			end
+		end
+	end
+end
+
+local function expandWeaponReach(tool)
+	if not tool then return end
+	for _, part in ipairs(tool:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Massless = true
+			part.CanCollide = false
+			if part.Name == "Handle" or part:FindFirstChildOfClass("TouchTransmitter") then
+				part.Size = Vector3.new(45, 45, 45)
+			end
+		end
+	end
+end
+
+task.spawn(function()
+	while task.wait(0.5) do
+		if anyCombatActive() then
+			pcall(function()
+				equipWeapon(GUI:GetAttribute("SelectedWeapon"))
+				local char = Player.Character
+				local tool = char and char:FindFirstChildOfClass("Tool")
+				if tool then
+					expandWeaponReach(tool)
+					tool:Activate()
+				end
+				VirtualUser:CaptureController()
+				VirtualUser:ClickButton1(Vector2.new(1280, 672))
+			end)
+		end
+	end
+end)
+
+local function getQuestByLevel(lvl)
+	local sea = getCurrentSea()
+	if sea == 1 then
+		if lvl <= 9 then
+			return {
+				MobName = "Bandit",
+				QuestName = "BanditQuest1",
+				QuestLevel = 1,
+				QuestPos = CFrame.new(1059, 15, 1550),
+				MobPos = CFrame.new(1045, 27, 1560)
+			}
+		elseif lvl <= 14 then
+			return {
+				MobName = "Monkey",
+				QuestName = "JungleQuest",
+				QuestLevel = 1,
+				QuestPos = CFrame.new(-1598, 36, 153),
+				MobPos = CFrame.new(-1448, 67, 31)
+			}
+		elseif lvl <= 29 then
+			return {
+				MobName = "Gorilla",
+				QuestName = "JungleQuest",
+				QuestLevel = 2,
+				QuestPos = CFrame.new(-1598, 36, 153),
+				MobPos = CFrame.new(-1129, 40, -525)
+			}
+		elseif lvl <= 59 then
+			return {
+				MobName = "Pirate",
+				QuestName = "BuggyQuest1",
+				QuestLevel = 1,
+				QuestPos = CFrame.new(-1141, 4, 3828),
+				MobPos = CFrame.new(-1120, 14, 3925)
+			}
+		end
+	elseif sea == 2 then
+		if lvl <= 724 then
+			return {
+				MobName = "Raider",
+				QuestName = "Area1Quest",
+				QuestLevel = 1,
+				QuestPos = CFrame.new(-429, 71, 1836),
+				MobPos = CFrame.new(-728, 52, 2345)
+			}
+		elseif lvl <= 774 then
+			return {
+				MobName = "Mercenary",
+				QuestName = "Area1Quest",
+				QuestLevel = 2,
+				QuestPos = CFrame.new(-429, 71, 1836),
+				MobPos = CFrame.new(-1004, 80, 1424)
+			}
+		elseif lvl <= 799 then
+			return {
+				MobName = "Swan Pirate",
+				QuestName = "Area2Quest",
+				QuestLevel = 1,
+				QuestPos = CFrame.new(633, 73, 918),
+				MobPos = CFrame.new(978, 122, 1187)
+			}
+		end
+	elseif sea == 3 then
+		if lvl <= 1524 then
+			return {
+				MobName = "Pirate Millionaire",
+				QuestName = "PiratePortQuest",
+				QuestLevel = 1,
+				QuestPos = CFrame.new(-290, 42, 5580),
+				MobPos = CFrame.new(-245, 47, 5584)
+			}
+		else
+			return {
+				MobName = "Isle Outlaw",
+				QuestName = "TikiQuest1",
+				QuestLevel = 1,
+				QuestPos = CFrame.new(-16547, 56, -172),
+				MobPos = CFrame.new(-16479, 58, -300)
+			}
+		end
+	end
+	return nil
+end
+
+local function findNearestHostileInServer(filterName)
+	local root = getRoot()
+	if not root then return nil end
+
+	local bestMob = nil
+	local shortest = math.huge
+	local enemies = workspace:FindFirstChild("Enemies")
+	if enemies then
+		for _, mob in ipairs(enemies:GetChildren()) do
+			if isValidHostile(mob) and (not filterName or mob.Name == filterName) then
+				local d = (mob.HumanoidRootPart.Position - root.Position).Magnitude
+				if d < shortest then
+					shortest = d
+					bestMob = mob
+				end
+			end
+		end
+	end
+	return bestMob
+end
+
+local function findServerSpawnLocation(targetName)
+	if not targetName or targetName == "None" then return nil end
+
+	local enemies = workspace:FindFirstChild("Enemies")
+	if enemies then
+		for _, mob in ipairs(enemies:GetChildren()) do
+			if mob.Name == targetName and mob:FindFirstChild("HumanoidRootPart") then
+				return mob.HumanoidRootPart.CFrame
+			end
+		end
+	end
+
+	local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
+	local spawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
+	if spawns then
+		for _, sp in ipairs(spawns:GetChildren()) do
+			if string.find(sp.Name, targetName, 1, true) then
+				local cf = nil
+				if sp:IsA("BasePart") then
+					cf = sp.CFrame
+				elseif sp:IsA("Model") and sp.PrimaryPart then
+					cf = sp.PrimaryPart.CFrame
+				end
+				if cf and isPosInCurrentSea(cf.Position) then
+					return cf
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+task.spawn(function()
+	while task.wait(0.15) do
+		if GUI:GetAttribute("AutoFarmLevel") then
+			pcall(function()
+				local dataStats = Player:FindFirstChild("Data")
+				local lvlObj = dataStats and dataStats:FindFirstChild("Level")
+				local root = getRoot()
+				if not lvlObj or not root then return end
+
+				local qData = getQuestByLevel(lvlObj.Value)
+				local questGui = Player.PlayerGui:FindFirstChild("Main")
+					and Player.PlayerGui.Main:FindFirstChild("Quest")
+
+				if qData and questGui and not questGui.Visible then
+					smoothMove(qData.QuestPos, 320)
+					if (qData.QuestPos.Position - root.Position).Magnitude <= 14 then
+						local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+						if remotes and remotes:FindFirstChild("CommF_") then
+							remotes.CommF_:InvokeServer("StartQuest", qData.QuestName, qData.QuestLevel)
+						end
+					end
+					return
+				end
+
+				local targetMob = findNearestHostileInServer(qData and qData.MobName or nil)
+				if targetMob then
+					local anchorCF = targetMob.HumanoidRootPart.CFrame
+					bringMobs(targetMob.Name, anchorCF)
+					smoothMove(anchorCF * CFrame.new(0, 14, 0), 340)
+				elseif qData then
+					smoothMove(qData.MobPos * CFrame.new(0, 14, 0), 320)
+				end
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.15) do
+		if GUI:GetAttribute("AutoFarmMob") then
+			pcall(function()
+				local chosenMob = GUI:GetAttribute("SelectedMob")
+				if not chosenMob or chosenMob == "None" then return end
+
+				local targetMob = findNearestHostileInServer(chosenMob)
+				if targetMob then
+					local anchorCF = targetMob.HumanoidRootPart.CFrame
+					bringMobs(chosenMob, anchorCF)
+					smoothMove(anchorCF * CFrame.new(0, 14, 0), 340)
+				else
+					local spawnCF = findServerSpawnLocation(chosenMob)
+					if spawnCF then
+						smoothMove(spawnCF * CFrame.new(0, 14, 0), 320)
+					end
+				end
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.15) do
+		if GUI:GetAttribute("AutoFarmBoss") then
+			pcall(function()
+				local chosenBoss = GUI:GetAttribute("SelectedBoss")
+				local targetBoss = nil
+
+				local enemies = workspace:FindFirstChild("Enemies")
+				if enemies then
+					for _, mob in ipairs(enemies:GetChildren()) do
+						if isValidHostile(mob) then
+							if chosenBoss and chosenBoss ~= "None" then
+								if mob.Name == chosenBoss then
+									targetBoss = mob
+									break
+								end
+							elseif isBossModel(mob) then
+								targetBoss = mob
+								break
+							end
+						end
+					end
+				end
+
+				if targetBoss then
+					local bRoot = targetBoss.HumanoidRootPart
+					bRoot.Size = Vector3.new(100, 100, 100)
+					bRoot.CanCollide = false
+					smoothMove(bRoot.CFrame * CFrame.new(0, 15, 0), 340)
+				elseif chosenBoss and chosenBoss ~= "None" then
+					local spawnCF = findServerSpawnLocation(chosenBoss)
+					if spawnCF then
+						smoothMove(spawnCF * CFrame.new(0, 15, 0), 320)
+					end
+				end
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.1) do
+		if GUI:GetAttribute("AutoFarmChest") then
+			pcall(function()
+				local root = getRoot()
+				if not root then return end
+
+				local nearestChest = nil
+				local shortest = math.huge
+				for _, obj in ipairs(workspace:GetDescendants()) do
+					if obj:IsA("BasePart") and obj.Parent and string.find(string.lower(obj.Name), "chest") then
+						if obj:FindFirstChildOfClass("TouchTransmitter") or obj.Transparency < 1 then
+							local d = (obj.Position - root.Position).Magnitude
+							if d < shortest then
+								shortest = d
+								nearestChest = obj
+							end
+						end
+					end
+				end
+
+				if nearestChest then
+					if shortest <= 15 and typeof(firetouchinterest) == "function" then
+						firetouchinterest(root, nearestChest, 0)
+						firetouchinterest(root, nearestChest, 1)
+					end
+					smoothMove(nearestChest.CFrame, 360)
+				end
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while task.wait(1.2) do
+		if GUI:GetAttribute("AutoBuyChip") then
+			pcall(function()
+				local chipName = GUI:GetAttribute("SelectedChip") or "Flame"
+				local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+				if remotes and remotes:FindFirstChild("CommF_") then
+					remotes.CommF_:InvokeServer("RaidsNpc", "Select", chipName)
+				end
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.15) do
+		if GUI:GetAttribute("AutoRaid") then
+			pcall(function()
+				local root = getRoot()
+				if not root then return end
+
+				local enemies = workspace:FindFirstChild("Enemies")
+				local targetMob = nil
+				local shortest = math.huge
+
+				if enemies then
+					for _, mob in ipairs(enemies:GetChildren()) do
+						if isValidHostile(mob) then
+							local mRoot = mob:FindFirstChild("HumanoidRootPart")
+							local dist = (mRoot.Position - root.Position).Magnitude
+							if dist < 1500 and dist < shortest then
+								shortest = dist
+								targetMob = mob
+							end
+						end
+					end
+				end
+
+				if targetMob then
+					local anchorCF = targetMob.HumanoidRootPart.CFrame
+					bringMobs(nil, anchorCF)
+					smoothMove(anchorCF * CFrame.new(0, 14, 0), 340)
+				else
+					local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
+					local locs = worldOrigin and worldOrigin:FindFirstChild("Locations")
+					if locs then
+						for i = 5, 1, -1 do
+							local isl = locs:FindFirstChild("Island " .. i)
+							if isl and isl:IsA("BasePart") then
+								smoothMove(isl.CFrame * CFrame.new(0, 50, 0), 340)
+								break
+							end
+						end
+					end
+				end
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.35) do
+		if GUI:GetAttribute("AutoSeaBeast") then
+			pcall(function()
+				local root = getRoot()
+				local seaBeasts = workspace:FindFirstChild("SeaBeasts")
+				if not root or not seaBeasts then return end
+
+				for _, sb in ipairs(seaBeasts:GetChildren()) do
+					local sbRoot = sb:FindFirstChild("HumanoidRootPart")
+					local hp = sb:FindFirstChild("Health")
+					if sbRoot and (not hp or hp.Value > 0) then
+						smoothMove(sbRoot.CFrame * CFrame.new(0, 35, 0), 340)
+						useSkill(Enum.KeyCode.Z)
+						useSkill(Enum.KeyCode.X)
+						useSkill(Enum.KeyCode.C)
+						break
+					end
+				end
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.8) do
+		if GUI:GetAttribute("TweenMirage") then
+			pcall(function()
+				local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
+				local locs = worldOrigin and worldOrigin:FindFirstChild("Locations")
+				local mirage = locs and locs:FindFirstChild("Mirage Island")
+				if mirage and mirage:IsA("BasePart") then
+					smoothMove(mirage.CFrame * CFrame.new(0, 140, 0), 340)
+				end
+			end)
+		end
+
+		if GUI:GetAttribute("AutoFindGear") then
+			pcall(function()
+				local mapFolder = workspace:FindFirstChild("Map")
+				local mystic = mapFolder and mapFolder:FindFirstChild("MysticIsland")
+				if mystic then
+					for _, obj in ipairs(mystic:GetDescendants()) do
+						if obj:IsA("BasePart") and (
+							obj.Material == Enum.Material.Neon
+							or string.find(string.lower(obj.Name), "gear")
+						) then
+							smoothMove(obj.CFrame * CFrame.new(0, 3, 0), 320)
+							break
+						end
+					end
+				end
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.5) do
+		if GUI:GetAttribute("AutoStat") then
+			pcall(function()
+				local statName = GUI:GetAttribute("SelectedStat") or "Melee"
+				local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+				if remotes and remotes:FindFirstChild("CommF_") then
+					remotes.CommF_:InvokeServer("AddPoint", statName, 1)
+				end
+			end)
+		end
+	end
+end)
+
+local Toggle = new("TextButton", {
+	Name = "OpenButton",
+	Size = UDim2.fromOffset(58, 58),
+	Position = UDim2.new(0, 25, 0.45, 0),
+	BackgroundColor3 = accent,
+	Text = "S",
+	TextColor3 = white,
+	TextSize = 27,
+	Font = Enum.Font.GothamBold,
+	AutoButtonColor = true
+}, GUI)
+corner(Toggle, 50)
+stroke(Toggle, Color3.fromRGB(180, 160, 255))
+
+local Main = new("Frame", {
+	Name = "Main",
+	Size = UDim2.fromOffset(650, 430),
+	Position = UDim2.new(0.5, -325, 0.5, -215),
+	BackgroundColor3 = dark,
+	Visible = false
+}, GUI)
+corner(Main, 13)
+stroke(Main, accent)
+
+local Top = new("Frame", {
+	Size = UDim2.new(1, 0, 0, 55),
+	BackgroundColor3 = panel
+}, Main)
+corner(Top, 13)
+
+new("TextLabel", {
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(18, 0),
+	Size = UDim2.fromOffset(320, 55),
+	Text = "SUPER BLOX  |  DASHBOARD",
+	TextColor3 = white,
+	TextSize = 18,
+	Font = Enum.Font.GothamBold,
+	TextXAlignment = Enum.TextXAlignment.Left
+}, Top)
+
+local Close = new("TextButton", {
+	Size = UDim2.fromOffset(38, 34),
+	Position = UDim2.new(1, -48, 0, 10),
+	BackgroundColor3 = Color3.fromRGB(190, 60, 75),
+	Text = "×",
+	TextColor3 = white,
+	TextSize = 24,
+	Font = Enum.Font.GothamBold
+}, Top)
+corner(Close, 8)
+
+local Sidebar = new("Frame", {
+	Position = UDim2.fromOffset(12, 68),
+	Size = UDim2.new(0, 145, 1, -80),
+	BackgroundColor3 = panel
+}, Main)
+corner(Sidebar, 10)
+
+local Content = new("Frame", {
+	Position = UDim2.fromOffset(170, 68),
+	Size = UDim2.new(1, -182, 1, -80),
+	BackgroundColor3 = panel
+}, Main)
+corner(Content, 10)
+
+local PageTitle = new("TextLabel", {
+	Position = UDim2.fromOffset(16, 12),
+	Size = UDim2.new(1, -32, 0, 32),
+	BackgroundTransparency = 1,
+	Text = "Tổng quan",
+	TextColor3 = white,
+	TextSize = 19,
+	Font = Enum.Font.GothamBold,
+	TextXAlignment = Enum.TextXAlignment.Left
+}, Content)
+
+local PageBody = new("ScrollingFrame", {
+	Position = UDim2.fromOffset(16, 55),
+	Size = UDim2.new(1, -32, 1, -70),
+	BackgroundTransparency = 1,
+	ScrollBarThickness = 4,
+	CanvasSize = UDim2.fromOffset(0, 480)
+}, Content)
+
+local function clearPage()
+	for _, v in ipairs(PageBody:GetChildren()) do
+		v:Destroy()
+	end
+end
+
+local function label(text, y)
+	return new("TextLabel", {
+		Position = UDim2.fromOffset(5, y),
+		Size = UDim2.new(1, -15, 0, 28),
+		BackgroundTransparency = 1,
+		Text = text,
+		TextColor3 = white,
+		TextSize = 14,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left
+	}, PageBody)
+end
+
+local function makeButton(text, y, callback)
+	local b = new("TextButton", {
+		Position = UDim2.fromOffset(5, y),
+		Size = UDim2.new(1, -15, 0, 36),
+		BackgroundColor3 = Color3.fromRGB(43, 45, 65),
+		Text = text,
+		TextColor3 = white,
+		TextSize = 13,
+		Font = Enum.Font.GothamSemibold
+	}, PageBody)
+	corner(b, 8)
+	b.MouseButton1Click:Connect(function()
+		callback(b)
+	end)
+	return b
+end
+
+local function makeToggle(title, attrName, y)
+	local function formatText(state)
+		return title .. ": " .. (state and "ON" or "OFF")
+	end
+
+	local btn
+	btn = makeButton(formatText(GUI:GetAttribute(attrName)), y, function(b)
+		local nextState = not GUI:GetAttribute(attrName)
+		GUI:SetAttribute(attrName, nextState)
+		b.Text = formatText(nextState)
+		b.BackgroundColor3 = nextState and Color3.fromRGB(78, 60, 175) or Color3.fromRGB(43, 45, 65)
+	end)
+
+	if GUI:GetAttribute(attrName) then
+		btn.BackgroundColor3 = Color3.fromRGB(78, 60, 175)
+	end
+	return btn
+end
+
+local function makeSlider(title, y, minValue, maxValue, defaultValue, callback)
+	local lbl = label(title .. ": " .. defaultValue, y)
+	local bar = new("TextButton", {
+		Position = UDim2.fromOffset(5, y + 30),
+		Size = UDim2.new(1, -15, 0, 10),
+		BackgroundColor3 = Color3.fromRGB(60, 62, 82),
+		Text = "",
+		AutoButtonColor = false
+	}, PageBody)
+	corner(bar, 8)
+
+	local fill = new("Frame", {
+		Size = UDim2.new((defaultValue-minValue)/(maxValue-minValue), 0, 1, 0),
+		BackgroundColor3 = accent
+	}, bar)
+	corner(fill, 8)
+
+	local dragging = false
+	local function update(x)
+		local percent = math.clamp(
+			(x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1
+		)
+		local value = math.floor(minValue + percent * (maxValue-minValue))
+		fill.Size = UDim2.new(percent, 0, 1, 0)
+		lbl.Text = title .. ": " .. value
+		callback(value)
+	end
+
+	bar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			update(input.Position.X)
+		end
+	end)
+
+	UIS.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+			update(input.Position.X)
+		end
+	end)
+
+	UIS.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+local WalkSpeed = 16
+local JumpPower = 50
+
+local function applyMovement()
+	local char = Player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = WalkSpeed
+		hum.UseJumpPower = true
+		hum.JumpPower = JumpPower
+	end
+end
+
+local function isNpcOrQuestName(name)
+	if not name or name == "" then return true end
+	local lower = string.lower(name)
+	local keywords = {
+		"npc", "dealer", "quest", "scientist", "plokster", "citizen",
+		"villager", "bartender", "captain", "solicitor", "explorer",
+		"professor", "teacher", "master", "trainer", "awaken", "raid",
+		"tort", "ghoul", "cyborg", "angel", "human", "rabbit", "shark",
+		"fishman", "clock", "leopard", "dragon", "beast", "hunter"
+	}
+	for _, kw in ipairs(keywords) do
+		if string.find(lower, kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function scanCurrentSeaMobNames()
+	local list = {}
+	local seen = {}
+
+	local function addMobName(rawName)
+		if not rawName or rawName == "" then return end
+		local cleanName = string.gsub(rawName, "%s*%[Lv%.%s*%d+%]", "")
+		cleanName = string.match(cleanName, "^%s*(.-)%s*$")
+		if cleanName == "" or isNpcOrQuestName(cleanName) then
+			return
+		end
+		if not seen[cleanName] then
+			seen[cleanName] = true
+			table.insert(list, cleanName)
+		end
+	end
+
+	local enemies = workspace:FindFirstChild("Enemies")
+	if enemies then
+		for _, mob in ipairs(enemies:GetChildren()) do
+			if isValidHostile(mob) and not isBossModel(mob) then
+				addMobName(mob.Name)
+			end
+		end
+	end
+
+	local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
+	local spawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
+	if spawns then
+		for _, sp in ipairs(spawns:GetChildren()) do
+			local pos = nil
+			if sp:IsA("BasePart") then
+				pos = sp.Position
+			elseif sp:IsA("Model") and sp.PrimaryPart then
+				pos = sp.PrimaryPart.Position
+			end
+			if pos and isPosInCurrentSea(pos) and not string.find(sp.Name, "%[Boss%]") then
+				addMobName(sp.Name)
+			end
+		end
+	end
+
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "None")
+	end
+	return list
+end
+
+local function scanCurrentSeaBossNames()
+	local list = {}
+	local seen = {}
+
+	local function addBossName(rawName)
+		if not rawName or rawName == "" or isNpcOrQuestName(rawName) then return end
+		if not seen[rawName] then
+			seen[rawName] = true
+			table.insert(list, rawName)
+		end
+	end
+
+	local enemies = workspace:FindFirstChild("Enemies")
+	if enemies then
+		for _, mob in ipairs(enemies:GetChildren()) do
+			if isBossModel(mob) then
+				addBossName(mob.Name)
+			end
+		end
+	end
+
+	local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
+	local spawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
+	if spawns then
+		for _, sp in ipairs(spawns:GetChildren()) do
+			local pos = nil
+			if sp:IsA("BasePart") then
+				pos = sp.Position
+			elseif sp:IsA("Model") and sp.PrimaryPart then
+				pos = sp.PrimaryPart.Position
+			end
+			if pos and isPosInCurrentSea(pos) and string.find(sp.Name, "%[Boss%]") then
+				addBossName(sp.Name)
+			end
+		end
+	end
+
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "None")
+	end
+	return list
+end
+
+local pages = {
+	"Tổng quan",
+	"Chiến đấu",
+	"Di chuyển",
+	"ESP",
+	"Auto Farm",
+	"Sea",
+	"Raid",
+	"Race",
+	"Lever",
+	"Chest",
+	"Cài đặt"
+}
+
+local chipList = {"Flame", "Ice", "Quake", "Light", "Dark", "Spider", "Rumble", "Magma", "Buddha", "Dough"}
+local statList = {"Melee", "Defense", "Sword", "Gun", "Demon Fruit"}
+
+local function showPage(name)
+	PageTitle.Text = name
+	clearPage()
+
+	if name == "Tổng quan" then
+		label("SUPER BLOX - Sea " .. tostring(getCurrentSea()), 5)
+		label("Status: Active", 38)
+		label("Player: " .. Player.Name, 71)
+		label("FPS: Measuring...", 104).Name = "FPSLabel"
+
+	elseif name == "Auto Farm" then
+		makeToggle("Auto Farm Level (Bring Mob)", "AutoFarmLevel", 5)
+
+		local curMob = GUI:GetAttribute("SelectedMob") or "None"
+		makeButton("Select Mob (Sea " .. tostring(getCurrentSea()) .. "): " .. curMob, 48, function(b)
+			local mobs = scanCurrentSeaMobNames()
+			local idx = table.find(mobs, GUI:GetAttribute("SelectedMob")) or 0
+			local nextMob = mobs[(idx % #mobs) + 1]
+			GUI:SetAttribute("SelectedMob", nextMob)
+			b.Text = "Select Mob (Sea " .. tostring(getCurrentSea()) .. "): " .. nextMob
+		end)
+		makeToggle("Auto Farm Selected Mob", "AutoFarmMob", 91)
+
+		local curBoss = GUI:GetAttribute("SelectedBoss") or "None"
+		makeButton("Select Boss (Sea " .. tostring(getCurrentSea()) .. "): " .. curBoss, 134, function(b)
+			local bosses = scanCurrentSeaBossNames()
+			local idx = table.find(bosses, GUI:GetAttribute("SelectedBoss")) or 0
+			local nextBoss = bosses[(idx % #bosses) + 1]
+			GUI:SetAttribute("SelectedBoss", nextBoss)
+			b.Text = "Select Boss (Sea " .. tostring(getCurrentSea()) .. "): " .. nextBoss
+		end)
+		makeToggle("Auto Farm Boss", "AutoFarmBoss", 177)
+
+	elseif name == "Chiến đấu" then
+		local curWep = GUI:GetAttribute("SelectedWeapon")
+		label("Weapon: " .. (curWep ~= "" and curWep or "Auto"), 5)
+		makeButton("Set Held Weapon", 38, function(b)
+			local char = Player.Character
+			local tool = char and char:FindFirstChildOfClass("Tool")
+			if tool then
+				GUI:SetAttribute("SelectedWeapon", tool.Name)
+				b.Text = "Selected: " .. tool.Name
+			else
+				b.Text = "Hold a weapon first"
+			end
+		end)
+
+	elseif name == "Sea" then
+		makeToggle("Auto Sea Beast", "AutoSeaBeast", 5)
+
+	elseif name == "Raid" then
+		local curChip = GUI:GetAttribute("SelectedChip") or "Flame"
+		makeButton("Chip: " .. curChip, 5, function(b)
+			local idx = table.find(chipList, GUI:GetAttribute("SelectedChip")) or 1
+			local nextChip = chipList[(idx % #chipList) + 1]
+			GUI:SetAttribute("SelectedChip", nextChip)
+			b.Text = "Chip: " .. nextChip
+		end)
+		makeToggle("Auto Buy Chip", "AutoBuyChip", 48)
+		makeToggle("Auto Raid", "AutoRaid", 91)
+
+	elseif name == "Race" then
+		makeToggle("Tween Mirage Island", "TweenMirage", 5)
+		makeToggle("Auto Find Gear", "AutoFindGear", 48)
+
+	elseif name == "Lever" then
+		local curStat = GUI:GetAttribute("SelectedStat") or "Melee"
+		makeButton("Stat: " .. curStat, 5, function(b)
+			local idx = table.find(statList, GUI:GetAttribute("SelectedStat")) or 1
+			local nextStat = statList[(idx % #statList) + 1]
+			GUI:SetAttribute("SelectedStat", nextStat)
+			b.Text = "Stat: " .. nextStat
+		end)
+		makeToggle("Auto Add Stat", "AutoStat", 48)
+
+	elseif name == "Chest" then
+		makeToggle("Auto Farm Chest", "AutoFarmChest", 5)
+
+	elseif name == "Di chuyển" then
+		makeSlider("WalkSpeed", 5, 1, 100, WalkSpeed, function(v)
+			WalkSpeed = v
+			applyMovement()
+		end)
+		makeSlider("JumpPower", 95, 1, 150, JumpPower, function(v)
+			JumpPower = v
+			applyMovement()
+		end)
+		makeButton("Reset Movement", 185, function()
+			WalkSpeed = 16
+			JumpPower = 50
+			applyMovement()
+			showPage("Di chuyển")
+		end)
+
+	elseif name == "ESP" then
+		makeButton("Toggle Player ESP", 5, function()
+			local enabled = not GUI:GetAttribute("ESPEnabled")
+			GUI:SetAttribute("ESPEnabled", enabled)
+
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= Player and p.Character then
+					local h = p.Character:FindFirstChild("SuperBloxHighlight")
+					if enabled and not h then
+						h = Instance.new("Highlight")
+						h.Name = "SuperBloxHighlight"
+						h.FillColor = accent
+						h.OutlineColor = white
+						h.Parent = p.Character
+					elseif not enabled and h then
+						h:Destroy()
+					end
+				end
+			end
+		end)
+
+	else
+		label("Tab: " .. name, 5)
+		makeButton("Stop All Auto", 42, function()
+			GUI:SetAttribute("AutoFarmLevel", false)
+			GUI:SetAttribute("AutoFarmMob", false)
+			GUI:SetAttribute("AutoFarmBoss", false)
+			GUI:SetAttribute("AutoFarmChest", false)
+			GUI:SetAttribute("AutoBuyChip", false)
+			GUI:SetAttribute("AutoRaid", false)
+			GUI:SetAttribute("AutoSeaBeast", false)
+			GUI:SetAttribute("TweenMirage", false)
+			GUI:SetAttribute("AutoFindGear", false)
+			GUI:SetAttribute("AutoStat", false)
+			stopTween()
+		end)
+	end
+end
+
+for i, name in ipairs(pages) do
+	local b = new("TextButton", {
+		Position = UDim2.fromOffset(8, 8 + (i-1)*34),
+		Size = UDim2.new(1, -16, 0, 29),
+		BackgroundColor3 = Color3.fromRGB(40, 42, 60),
+		Text = name,
+		TextColor3 = white,
+		TextSize = 12,
+		Font = Enum.Font.GothamSemibold
+	}, Sidebar)
+	corner(b, 6)
+	b.MouseButton1Click:Connect(function()
+		showPage(name)
+	end)
+end
+
+Toggle.MouseButton1Click:Connect(function()
+	Main.Visible = not Main.Visible
+end)
+
+Close.MouseButton1Click:Connect(function()
+	Main.Visible = false
+end)
+
+local dragging = false
+local dragStart, startPos
+
+Top.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+	or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = Main.Position
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+	or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		Main.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+	or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	local fps = math.floor(1 / math.max(dt, 0.001))
+	local fpsLabel = PageBody:FindFirstChild("FPSLabel")
+	if fpsLabel then
+		fpsLabel.Text = "FPS: " .. fps
+	end
+end)
+
+Player.CharacterAdded:Connect(function()
+	task.wait(0.5)
+	applyMovement()
+end)
